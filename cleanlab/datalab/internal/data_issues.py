@@ -79,8 +79,19 @@ class _InfoStrategy(ABC):
         if issue_name is None:
             return None
         if issue_name not in info:
+            computed_types = [k for k in info.keys() if k != "statistics"]
+            if not computed_types:
+                raise ValueError(
+                    f"No issue types have been computed yet. "
+                    f"Please call `find_issues()` first. "
+                    f"issue_name '{issue_name}' not found in self.info."
+                )
+            computed_types_str = ", ".join(f"'{t}'" for t in computed_types)
             raise ValueError(
-                f"issue_name {issue_name} not found in self.info. These have not been computed yet."
+                f"issue_name '{issue_name}' not found in self.info. "
+                f"Currently computed issue types: [{computed_types_str}]. "
+                f"Please call `find_issues(issue_types={{'{issue_name}': {{}}}})` "
+                f"to compute this issue type."
             )
         info = info[issue_name].copy()
         return info
@@ -204,6 +215,50 @@ class DataIssues:
         self._strategy = strategy
         self._task = task
 
+    def _get_computed_issue_types(self) -> List[str]:
+        """Get a list of issue types that have been computed.
+        
+        Returns
+        -------
+        List[str]
+            List of issue type names that have been computed.
+        """
+        if self.issue_summary.empty:
+            return []
+        return self.issue_summary["issue_type"].tolist()
+
+    def _build_issue_type_error_message(self, issue_name: str, operation: str) -> str:
+        """Build a consistent error message for missing issue types.
+        
+        Parameters
+        ----------
+        issue_name : str
+            The issue type that was requested but not found.
+        operation : str
+            The operation being performed (e.g., "get_issues", "get_info", "get_issue_summary").
+        
+        Returns
+        -------
+        str
+            A formatted error message with helpful context.
+        """
+        computed_types = self._get_computed_issue_types()
+        
+        if not computed_types:
+            return (
+                f"No issues have been computed yet. "
+                f"Please call `find_issues()` first before using `{operation}`. "
+                f"Issue type '{issue_name}' not found."
+            )
+        
+        computed_types_str = ", ".join(f"'{t}'" for t in computed_types)
+        return (
+            f"Issue type '{issue_name}' not found. "
+            f"Currently computed issue types: [{computed_types_str}]. "
+            f"Please call `find_issues(issue_types={{'{issue_name}': {{}}}})` "
+            f"to compute this issue type before using `{operation}`."
+        )
+
     def _get_issue_manager_class(self, issue_name: str) -> Optional[Type["IssueManager"]]:
         """Get the IssueManager class for a given issue name based on the current task.
 
@@ -301,29 +356,15 @@ class DataIssues:
         """
         if self.issues.empty:
             raise ValueError(
-                """No issues available for retrieval. Please check the following before using `get_issues`:
-                1. Ensure `find_issues` was executed. If not, please run it with the necessary parameters.
-                2. If `find_issues` was run but you're seeing this message,
-                    it may have encountered limitations preventing full analysis.
-                    However, partial checks can still provide valuable insights.
-            Review `find_issues` output carefully for any specific actions needed
-            to facilitate a more comprehensive analysis before calling `get_issues`.
-            """
+                "No issues have been computed yet. "
+                "Please call `find_issues()` first before using `get_issues`."
             )
         if issue_name is None:
             return self.issues
 
         columns = [col for col in self.issues.columns if issue_name in col]
         if not columns:
-            raise ValueError(
-                f"""No columns found for issue type '{issue_name}'. Ensure the following:
-                1. `find_issues` has been executed. If it hasn't, please run it.
-                2. Check `find_issues` output to verify that the issue type '{issue_name}' was included in the checks to
-                    ensure it was not excluded accidentally before the audit.
-                3. Review `find_issues` output for any errors or warnings that might indicate the check for '{issue_name}' issues failed to complete.
-                    This can provide better insights into what adjustments may be necessary.
-            """
-            )
+            raise ValueError(self._build_issue_type_error_message(issue_name, "get_issues"))
         specific_issues = self.issues[columns]
         info = self.get_info(issue_name=issue_name)
 
@@ -370,8 +411,8 @@ class DataIssues:
         """
         if self.issue_summary.empty:
             raise ValueError(
-                "No issues found in the dataset. "
-                "Call `find_issues` before calling `get_issue_summary`."
+                "No issues have been computed yet. "
+                "Please call `find_issues()` first before using `get_issue_summary`."
             )
 
         if issue_name is None:
@@ -379,7 +420,7 @@ class DataIssues:
 
         row_mask = self.issue_summary["issue_type"] == issue_name
         if not any(row_mask):
-            raise ValueError(f"Issue type {issue_name} not found in the summary.")
+            raise ValueError(self._build_issue_type_error_message(issue_name, "get_issue_summary"))
         return self.issue_summary[row_mask].reset_index(drop=True)
 
     def collect_statistics(self, issue_manager: Union[IssueManager, "Imagelab"]) -> None:
