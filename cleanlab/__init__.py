@@ -53,5 +53,31 @@ def _issue_manager_import_factory():
         )
 
 
+def _recommendations_import_factory():
+    try:
+        from .datalab.recommendations import (
+            AllRecommendations as _AllRecommendations,
+            IssueRecommendations as _IssueRecommendations,
+            SampleRecommendation as _SampleRecommendation,
+            RecommendationType as _RecommendationType,
+            RecommendationPriority as _RecommendationPriority,
+        )
+
+        class RecommendationsModule:
+            AllRecommendations = _AllRecommendations
+            IssueRecommendations = _IssueRecommendations
+            SampleRecommendation = _SampleRecommendation
+            RecommendationType = _RecommendationType
+            RecommendationPriority = _RecommendationPriority
+
+        return RecommendationsModule()
+    except ImportError:
+        return DatalabUnavailable(
+            "Recommendations are not available due to missing dependencies for Datalab. "
+            "To install Datalab, run `pip install 'cleanlab[datalab]'`."
+        )
+
+
 Datalab = _datalab_import_factory()
 IssueManager = _issue_manager_import_factory()
+recommendations = _recommendations_import_factory()

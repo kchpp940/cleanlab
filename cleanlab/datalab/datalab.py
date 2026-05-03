@@ -29,6 +29,14 @@ from cleanlab.datalab.internal.issue_manager_factory import (
 )
 from cleanlab.datalab.internal.serialize import _Serializer
 from cleanlab.datalab.internal.task import Task
+from cleanlab.datalab.internal.recommendations import (
+    AllRecommendations,
+    IssueRecommendations,
+    LabelRecommendationGenerator,
+    OutlierRecommendationGenerator,
+    NearDuplicateRecommendationGenerator,
+    DataValuationRecommendationGenerator,
+)
 
 if TYPE_CHECKING:  # pragma: no cover
     import numpy.typing as npt
@@ -550,6 +558,89 @@ class Datalab:
             The info for the issue_name.
         """
         return self.data_issues.get_info(issue_name)
+
+    def get_recommendations(self, issue_type: Optional[str] = None) -> AllRecommendations:
+        """Generate actionable recommendations for fixing data quality issues.
+
+        This method analyzes the detected issues (label issues, outliers, near-duplicates,
+        and low-value samples) and provides concrete, actionable recommendations for
+        how to address these issues.
+
+        Parameters
+        ----------
+        issue_type :
+            The type of issue to generate recommendations for. If None, recommendations
+            for all detected issue types will be returned.
+
+            Supported issue types:
+            - "label": Recommendations for label corrections
+            - "outlier": Recommendations for outlier removal/review
+            - "near_duplicate": Recommendations for merging near-duplicate samples
+            - "data_valuation": Recommendations for reviewing low-value samples
+
+        Returns
+        -------
+        recommendations :
+            An `AllRecommendations` object containing recommendations for all or the
+            specified issue type(s). This object provides methods to:
+            - Get recommendations as a DataFrame for easy analysis
+            - Filter by priority (high, medium, low)
+            - Get summary statistics
+
+        Examples
+        --------
+        >>> # Get all recommendations
+        >>> all_recommendations = lab.get_recommendations()
+        >>>
+        >>> # Get recommendations as a DataFrame
+        >>> recommendations_df = all_recommendations.to_dataframe()
+        >>>
+        >>> # Get only high priority recommendations
+        >>> high_priority = all_recommendations.get_high_priority()
+        >>>
+        >>> # Get recommendations for a specific issue type
+        >>> label_recommendations = lab.get_recommendations("label")
+        >>>
+        >>> # Get summary of recommendations
+        >>> summary = all_recommendations.summary
+
+        Notes
+        -----
+        Recommendations include:
+        - **Label issues**: Suggested corrected labels based on model predictions
+        - **Outliers**: Suggestions to remove or review outlier samples with distance info
+        - **Near-duplicates**: Suggestions to merge or review duplicate sets
+        - **Low-value samples**: Prioritized list of samples to review based on data valuation
+
+        Each recommendation includes:
+        - Priority level (high/medium/low) based on issue severity
+        - Confidence score for the recommendation
+        - Detailed information to help make decisions
+        - Suggested action text
+        """
+        generators = {
+            "label": LabelRecommendationGenerator(self),
+            "outlier": OutlierRecommendationGenerator(self),
+            "near_duplicate": NearDuplicateRecommendationGenerator(self),
+            "data_valuation": DataValuationRecommendationGenerator(self),
+        }
+
+        if issue_type:
+            if issue_type not in generators:
+                raise ValueError(
+                    f"Invalid issue_type: {issue_type}. "
+                    f"Supported types: {list(generators.keys())}"
+                )
+            generators = {issue_type: generators[issue_type]}
+
+        recommendations_by_type = {}
+        for itype, generator in generators.items():
+            try:
+                recommendations_by_type[itype] = generator.generate()
+            except Exception:
+                recommendations_by_type[itype] = IssueRecommendations(issue_type=itype)
+
+        return AllRecommendations(recommendations_by_type)
 
     def list_possible_issue_types(self) -> List[str]:
         """Returns a list of all registered issue types.
