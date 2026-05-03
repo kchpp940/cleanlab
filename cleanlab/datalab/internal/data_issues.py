@@ -24,6 +24,7 @@ import pandas as pd
 if TYPE_CHECKING:  # pragma: no cover
     from cleanlab.datalab.internal.data import Data
     from cleanlab.datalab.internal.issue_manager import IssueManager
+    from cleanlab.datalab.internal.task import Task
     from cleanvision import Imagelab
 
 
@@ -172,6 +173,8 @@ class DataIssues:
         The data object for which the issues are being collected.
     strategy :
         Strategy used for processing info dictionaries.
+    task :
+        The machine learning task type (classification, regression, multilabel).
 
     Attributes
     ----------
@@ -184,7 +187,12 @@ class DataIssues:
         A dictionary that contains information and statistics about the data and each issue type.
     """
 
-    def __init__(self, data: Data, strategy: Type[_InfoStrategy]) -> None:
+    def __init__(
+        self,
+        data: Data,
+        strategy: Type[_InfoStrategy],
+        task: Optional["Task"] = None,
+    ) -> None:
         self.issues: pd.DataFrame = pd.DataFrame(index=range(len(data)))
         self.issue_summary: pd.DataFrame = pd.DataFrame(
             columns=["issue_type", "score", "num_issues"]
@@ -194,8 +202,71 @@ class DataIssues:
         }
         self._data = data
         self._strategy = strategy
+        self._task = task
+
+    def _get_issue_manager_class(self, issue_name: str) -> Optional[Type["IssueManager"]]:
+        """Get the IssueManager class for a given issue name based on the current task.
+
+        This is a helper method that allows DataIssues to use IssueManager-specific
+        logic for processing info and getting extra columns, without hardcoding
+        issue-specific logic in DataIssues.
+
+        Parameters
+        ----------
+        issue_name : str
+            The name of the issue type.
+
+        Returns
+        -------
+        Optional[Type[IssueManager]]
+            The IssueManager class if found, None otherwise.
+        """
+        if self._task is None:
+            return None
+
+        try:
+            from cleanlab.datalab.internal.issue_manager_factory import REGISTRY
+
+            task_registry = REGISTRY.get(self._task, {})
+            return task_registry.get(issue_name, None)
+        except (ImportError, KeyError):
+            return None
 
     def get_info(self, issue_name: Optional[str] = None) -> Dict[str, Any]:
+        """Get information about data issues.
+
+        This method first tries to use the IssueManager's `process_info` method
+        (if available and the IssueManager class can be found). If not, it falls
+        back to the traditional _InfoStrategy approach.
+
+        Parameters
+        ----------
+        issue_name : Optional[str]
+            The name of the issue type to get info for. If None, returns all info.
+
+        Returns
+        -------
+        Dict[str, Any]
+            The processed info dictionary.
+        """
+        if issue_name is None:
+            return self._strategy.get_info(data=self._data, info=self.info, issue_name=issue_name)
+
+        if issue_name == "statistics":
+            return self.info["statistics"]
+
+        issue_manager_class = self._get_issue_manager_class(issue_name)
+
+        if issue_manager_class is not None and hasattr(issue_manager_class, "process_info"):
+            info_extracted = _InfoStrategy._get_info_helper(info=self.info, issue_name=issue_name)
+            if info_extracted is None:
+                return self._strategy.get_info(data=self._data, info=self.info, issue_name=issue_name)
+
+            info = info_extracted.copy()
+
+            info = issue_manager_class.process_info(info, self._data)
+            return info
+
         return self._strategy.get_info(data=self._data, info=self.info, issue_name=issue_name)
 
     @property
@@ -256,21 +327,29 @@ class DataIssues:
         specific_issues = self.issues[columns]
         info = self.get_info(issue_name=issue_name)
 
-        if issue_name == "label":
-            specific_issues = specific_issues.assign(
-                given_label=info["given_label"], predicted_label=info["predicted_label"]
-            )
+        issue_manager_class = self._get_issue_manager_class(issue_name)
 
-        if issue_name == "near_duplicate":
-            column_dict = {
-                k: info.get(k)
-                for k in ["near_duplicate_sets", "distance_to_nearest_neighbor"]
-                if info.get(k) is not None
-            }
-            specific_issues = specific_issues.assign(**column_dict)
+        if issue_manager_class is not None and hasattr(issue_manager_class, "get_extra_columns"):
+            extra_columns = issue_manager_class.get_extra_columns(info)
+            if extra_columns:
+                specific_issues = specific_issues.assign(**extra_columns)
+        else:
+            if issue_name == "label":
+                specific_issues = specific_issues.assign(
+                    given_label=info["given_label"], predicted_label=info["predicted_label"]
+                )
 
-        if issue_name == "class_imbalance":
-            specific_issues = specific_issues.assign(given_label=info["given_label"])
+            if issue_name == "near_duplicate":
+                column_dict = {
+                    k: info.get(k)
+                    for k in ["near_duplicate_sets", "distance_to_nearest_neighbor"]
+                    if info.get(k) is not None
+                }
+                specific_issues = specific_issues.assign(**column_dict)
+
+            if issue_name == "class_imbalance":
+                specific_issues = specific_issues.assign(given_label=info["given_label"])
+
         return specific_issues
 
     def get_issue_summary(self, issue_name: Optional[str] = None) -> pd.DataFrame:

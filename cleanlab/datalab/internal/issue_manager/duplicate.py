@@ -35,6 +35,14 @@ class NearDuplicateIssueManager(IssueManager):
         2: ["threshold"],
     }
 
+    extra_column_mapping: ClassVar[Dict[str, str]] = {
+        "near_duplicate_sets": "near_duplicate_sets",
+        "distance_to_nearest_neighbor": "distance_to_nearest_neighbor",
+    }
+    """Mapping from info dictionary keys to DataFrame column names for extra columns
+    that should be included when get_issues() is called for this issue type.
+    """
+
     def __init__(
         self,
         datalab: Datalab,

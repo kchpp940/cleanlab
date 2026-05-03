@@ -44,6 +44,16 @@ class RegressionLabelIssueManager(IssueManager):
         3: [],  # TODO
     }
 
+    extra_column_mapping: ClassVar[Dict[str, str]] = {
+        "given_label": "given_label",
+        "predicted_label": "predicted_label",
+    }
+    """Mapping from info dictionary keys to DataFrame column names for extra columns
+    that should be included when get_issues() is called for this issue type.
+
+    Note: For regression tasks, labels are continuous values, so no label mapping is needed.
+    """
+
     def __init__(
         self,
         datalab: Datalab,

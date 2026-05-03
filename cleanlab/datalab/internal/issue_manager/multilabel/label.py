@@ -14,6 +14,7 @@ if TYPE_CHECKING:  # pragma: no cover
     import pandas as pd
 
     from cleanlab.datalab.datalab import Datalab
+    from cleanlab.datalab.internal.data import Data
 
 
 class MultilabelIssueManager(IssueManager):
@@ -41,6 +42,14 @@ class MultilabelIssueManager(IssueManager):
         2: [],
         3: [],
     }
+
+    extra_column_mapping: ClassVar[Dict[str, str]] = {
+        "given_label": "given_label",
+        "predicted_label": "predicted_label",
+    }
+    """Mapping from info dictionary keys to DataFrame column names for extra columns
+    that should be included when get_issues() is called for this issue type.
+    """
 
     def __init__(
         self,
@@ -133,3 +142,41 @@ class MultilabelIssueManager(IssueManager):
             "predicted_label": predicted_labels,
         }
         return issues_info
+
+    @classmethod
+    def process_info(cls, info: Dict[str, Any], data: "Data") -> Dict[str, Any]:
+        """Processes the info dictionary for label issues in multilabel tasks.
+
+        This method converts integer label lists to string label lists using the label map
+        from the Data object, and adds class_names to the info dictionary.
+
+        Parameters
+        ----------
+        info : Dict[str, Any]
+            The raw info dictionary containing integer label lists.
+
+        data : Data
+            The Data object containing the label map.
+
+        Returns
+        -------
+        Dict[str, Any]
+            The processed info dictionary with string label lists and class_names.
+        """
+        if data.labels.is_available is False:
+            raise ValueError(
+                "The labels are not available. "
+                "Most likely, no label column was provided when creating the Data object."
+            )
+
+        label_map = data.labels.label_map
+        if not label_map:
+            raise ValueError("The label map is not available.")
+
+        for key in ["given_label", "predicted_label"]:
+            labels = info.get(key, None)
+            if labels is not None:
+                info[key] = [list(map(label_map.get, label)) for label in labels]
+
+        info["class_names"] = list(label_map.values())
+        return info

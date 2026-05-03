@@ -16,6 +16,7 @@ if TYPE_CHECKING:  # pragma: no cover
     import pandas as pd
 
     from cleanlab.datalab.datalab import Datalab
+    from cleanlab.datalab.internal.data import Data
 
 
 class LabelIssueManager(IssueManager):
@@ -50,6 +51,14 @@ class LabelIssueManager(IssueManager):
         2: [],
         3: ["classes_by_label_quality", "overlapping_classes"],
     }
+
+    extra_column_mapping: ClassVar[Dict[str, str]] = {
+        "given_label": "given_label",
+        "predicted_label": "predicted_label",
+    }
+    """Mapping from info dictionary keys to DataFrame column names for extra columns
+    that should be included when get_issues() is called for this issue type.
+    """
 
     def __init__(
         self,
@@ -271,3 +280,41 @@ class LabelIssueManager(IssueManager):
 
     def _validate_pred_probs(self, pred_probs) -> None:
         assert_valid_inputs(X=None, y=self.datalab.labels, pred_probs=pred_probs)
+
+    @classmethod
+    def process_info(cls, info: Dict[str, Any], data: "Data") -> Dict[str, Any]:
+        """Processes the info dictionary for label issues in classification tasks.
+
+        This method converts integer labels to string labels using the label map
+        from the Data object, and adds class_names to the info dictionary.
+
+        Parameters
+        ----------
+        info : Dict[str, Any]
+            The raw info dictionary containing integer labels.
+
+        data : Data
+            The Data object containing the label map.
+
+        Returns
+        -------
+        Dict[str, Any]
+            The processed info dictionary with string labels and class_names.
+        """
+        if data.labels.is_available is False:
+            raise ValueError(
+                "The labels are not available. "
+                "Most likely, no label column was provided when creating the Data object."
+            )
+
+        label_map = data.labels.label_map
+        if not label_map:
+            raise ValueError("The label map is not available.")
+
+        for key in ["given_label", "predicted_label"]:
+            labels = info.get(key, None)
+            if labels is not None:
+                info[key] = np.vectorize(label_map.get)(labels)
+
+        info["class_names"] = list(label_map.values())
+        return info

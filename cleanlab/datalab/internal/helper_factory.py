@@ -65,7 +65,7 @@ class _DataIssuesBuilder:
     def build(self) -> DataIssues:
         data_issues_class = self._data_issues_factory()
         strategy = self._select_info_strategy()
-        return data_issues_class(self.data, strategy)
+        return data_issues_class(self.data, strategy, self.task)
 
     def _data_issues_factory(self) -> Type[DataIssues]:
         """Factory method that selects the appropriate class for

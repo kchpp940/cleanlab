@@ -10,6 +10,7 @@ import pandas as pd
 
 if TYPE_CHECKING:  # pragma: no cover
     from cleanlab.datalab.datalab import Datalab
+    from cleanlab.datalab.internal.data import Data
 
 
 T = TypeVar("T", bound="IssueManager")
@@ -126,6 +127,18 @@ class IssueManager(ABC, metaclass=IssueManagerMeta):
     ... }
     """
 
+    extra_column_mapping: ClassVar[Dict[str, str]] = {}
+    """Mapping from info dictionary keys to DataFrame column names for extra columns
+    that should be included when get_issues() is called for this issue type.
+
+    Example
+    -------
+    >>> extra_column_mapping = {
+    ...     "given_label": "given_label",
+    ...     "predicted_label": "predicted_label",
+    ... }
+    """
+
     def __init__(self, datalab: Datalab, **_):
         self.datalab = datalab
         self.info: Dict[str, Any] = {}
@@ -162,6 +175,69 @@ class IssueManager(ABC, metaclass=IssueManagerMeta):
         as instance attributes.
         """
         raise NotImplementedError
+
+    @classmethod
+    def get_extra_columns(cls, info: Dict[str, Any]) -> Dict[str, Any]:
+        """Extracts extra columns from the info dictionary to be included in the
+        DataFrame returned by get_issues().
+
+        This method uses the `extra_column_mapping` class attribute to determine
+        which keys from the info dictionary should be mapped to which column names.
+
+        Parameters
+        ----------
+        info : Dict[str, Any]
+            The info dictionary for this issue type.
+
+        Returns
+        -------
+        Dict[str, Any]
+            A dictionary mapping column names to their values for the extra columns.
+
+        Example
+        -------
+        For LabelIssueManager with extra_column_mapping =
+        {"given_label": "given_label", "predicted_label": "predicted_label"},
+        this method would return:
+        {"given_label": [...], "predicted_label": [...]}
+        """
+        if not cls.extra_column_mapping:
+            return {}
+
+        return {
+            col_name: info.get(info_key)
+            for info_key, col_name in cls.extra_column_mapping.items()
+            if info.get(info_key) is not None
+        }
+
+    @classmethod
+    def process_info(cls, info: Dict[str, Any], data: "Data") -> Dict[str, Any]:
+        """Processes the info dictionary before it is returned by get_info().
+
+        This method can be overridden by subclasses to perform issue-specific
+        processing of the info dictionary, such as converting integer labels to
+        string labels using the label map.
+
+        Parameters
+        ----------
+        info : Dict[str, Any]
+            The raw info dictionary for this issue type.
+
+        data : Data
+            The Data object containing dataset information (e.g., label map).
+
+        Returns
+        -------
+        Dict[str, Any]
+            The processed info dictionary.
+
+        Notes
+        -----
+        The default implementation returns the info dictionary unchanged.
+        Subclasses should override this method if they need to perform
+        issue-specific processing.
+        """
+        return info
 
     @classmethod
     def make_summary(cls, score: float) -> pd.DataFrame:
